@@ -81,17 +81,17 @@ namespace MetaExtractor
         public bool NfoIncludeWriters { get; set; } = true;
         public bool NfoIncludeChapters { get; set; } = true;
         
-        public string IntroSkipSelectionMode { get; set; } = "library"; // library or individual
+        public string IntroSkipSelectionMode { get; set; } = "library";
         public List<string> IntroSkipLibraryIds { get; set; } = new List<string>();
         public List<string> IntroSkipSelectedSeriesIds { get; set; } = new List<string>();
-        public string IntroSkipBackupFilePath { get; set; } = string.Empty; // Full path to single backup file
+        public string IntroSkipBackupFilePath { get; set; } = string.Empty;
         public bool IntroSkipIncludeInNfo { get; set; } = true;
         
         public bool IntroSkipSavePerEpisode { get; set; } = false;
-        public bool IntroSkipUseCustomFolder { get; set; } = false; // Save to custom folder instead of next to video files
-        public string IntroSkipCustomFolderPath { get; set; } = string.Empty; // Path for custom folder backups
+        public bool IntroSkipUseCustomFolder { get; set; } = false;
+        public string IntroSkipCustomFolderPath { get; set; } = string.Empty;
         
-        public bool IntroSkipUseTvdbMatching { get; set; } = true; // Use theTVDB episode IDs for matching (more portable)
+        public bool IntroSkipUseTvdbMatching { get; set; } = true;
         
         public bool IntroSkipRestoreFromScan { get; set; } = false;
         public List<string> IntroSkipScanFolderPaths { get; set; } = new List<string>();

@@ -14,7 +14,7 @@ define([
 
     function View(viewElement, params) {
         this.view = viewElement;
-        view = viewElement; // Keep global reference for compatibility
+        view = viewElement;
         this.params = params;
         this.libraries = [];
         this.selectedItems = [];
@@ -102,7 +102,6 @@ define([
             view.querySelector('#nfoIncludeWriters').checked = self.config.NfoIncludeWriters !== false;
             view.querySelector('#nfoIncludeChapters').checked = self.config.NfoIncludeChapters !== false;
 
-            // Intro Skip Backup settings
             view.querySelector('#txtIntroSkipBackupFilePath').value = self.config.IntroSkipBackupFilePath || '';
             view.querySelector('#chkIntroSkipIncludeInNfo').checked = self.config.IntroSkipIncludeInNfo !== false;
             view.querySelector('#chkIntroSkipSavePerEpisode').checked = self.config.IntroSkipSavePerEpisode === true;
@@ -111,7 +110,6 @@ define([
             view.querySelector('#chkIntroSkipUseTvdbMatching').checked = self.config.IntroSkipUseTvdbMatching !== false;
             view.querySelector('#chkIntroSkipRestoreFromScan').checked = self.config.IntroSkipRestoreFromScan === true;
             
-            // Scheduled Task settings
             view.querySelector('#chkScheduledTaskBackupNfo').checked = self.config.ScheduledTaskBackupNfo !== false;
             view.querySelector('#chkScheduledTaskBackupIntroSkips').checked = self.config.ScheduledTaskBackupIntroSkips !== false;
 
@@ -123,7 +121,6 @@ define([
             introSkipModule.toggleRestoreMode(view);
             introSkipModule.loadScanFolders(view, self);
 
-            // Load intro skip libraries and series
             introSkipModule.loadLibraries(view, self);
             introSkipModule.loadSeries(view, self, apiModule);
 
@@ -635,7 +632,6 @@ define([
             });
         });
 
-        // Custom export path toggle
         view.querySelector('#useCustomExportPath').addEventListener('change', function () {
             instance.toggleCustomPathInput();
         });
@@ -710,7 +706,6 @@ define([
             });
         });
 
-        // Intro Skip Backup handlers
         introSkipModule.initHandlers(view, instance, apiModule);
 
         return instance;

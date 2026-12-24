@@ -3,62 +3,51 @@ define(['loading'], function (loading) {
 
     return {
         initHandlers: function(view, self, apiModule) {
-            // Per-episode backup mode toggle
             view.querySelector('#chkIntroSkipSavePerEpisode').addEventListener('change', function () {
                 this.toggleBackupMode(view);
                 self.autoSave();
             }.bind(this));
             
-            // Custom folder toggle
             view.querySelector('#chkIntroSkipUseCustomFolder').addEventListener('change', function () {
                 this.toggleCustomFolder(view);
                 self.autoSave();
             }.bind(this));
             
-            // Restore from scan toggle
             view.querySelector('#chkIntroSkipRestoreFromScan').addEventListener('change', function () {
                 this.toggleRestoreMode(view);
                 self.autoSave();
             }.bind(this));
             
-            // Add scan folder button
             view.querySelector('#addScanFolderBtn').addEventListener('click', function () {
                 this.addScanFolder(view, self);
             }.bind(this));
 
-            // Selection mode toggle
             view.querySelectorAll('input[name="introSkipSelectionMode"]').forEach(function (radio) {
                 radio.addEventListener('change', function () {
                     this.toggleSelectionMode(view, this.value);
                 }.bind(this));
             }.bind(this));
 
-            // Backup button
             view.querySelector('#backupIntroSkipBtn').addEventListener('click', function () {
                 this.backup(view, self, apiModule);
             }.bind(this));
 
-            // Restore button
             view.querySelector('#restoreIntroSkipBtn').addEventListener('click', function () {
                 this.restore(view, self, apiModule);
             }.bind(this));
 
-            // Series search
             view.querySelector('#seriesSearchBox').addEventListener('input', function () {
                 this.filterSeries(view, self, this.value);
             }.bind(this));
             
-            // Clear progress log button
             view.querySelector('#clearProgressLog').addEventListener('click', function () {
                 this.clearProgressLog(view);
             }.bind(this));
             
-            // Migration export button
             view.querySelector('#exportMigrationBtn').addEventListener('click', function () {
                 this.exportForMigration(view, self, apiModule);
             }.bind(this));
             
-            // Migration import button
             view.querySelector('#importMigrationBtn').addEventListener('click', function () {
                 this.importFromMigration(view, self, apiModule);
             }.bind(this));
@@ -237,7 +226,6 @@ define(['loading'], function (loading) {
                 this.updateProgress(view, apiModule, self);
             }.bind(this), 500);
             
-            // Initial update
             this.updateProgress(view, apiModule, self);
         },
         
@@ -252,7 +240,6 @@ define(['loading'], function (loading) {
             apiModule.getIntroSkipProgress().then(function (progress) {
                 this.displayProgress(view, progress);
                 
-                // Stop monitoring when operation completes
                 if (!progress.IsRunning && self.progressMonitorInterval) {
                     setTimeout(function () {
                         this.stopProgressMonitoring(self);
@@ -264,7 +251,6 @@ define(['loading'], function (loading) {
         },
         
         displayProgress: function(view, progress) {
-            // Update progress bar
             var percentage = progress.Percentage || 0;
             var progressBar = view.querySelector('#progressBar');
             var progressBarText = view.querySelector('#progressBarText');
@@ -274,30 +260,25 @@ define(['loading'], function (loading) {
             progressBarText.textContent = percentage + '%';
             progressPercentage.textContent = percentage + '%';
             
-            // Update status text
             var status = 'Processing...';
             if (progress.TotalItems > 0) {
                 status = progress.ProcessedItems + ' of ' + progress.TotalItems + ' episodes processed';
             }
             view.querySelector('#progressStatus').textContent = status;
             
-            // Update counters
             view.querySelector('#progressProcessed').textContent = progress.ProcessedItems || 0;
             view.querySelector('#progressSuccess').textContent = progress.SuccessItems || 0;
             view.querySelector('#progressSkipped').textContent = progress.SkippedItems || 0;
             view.querySelector('#progressFailed').textContent = progress.FailedItems || 0;
             
-            // Update current item info
             view.querySelector('#progressCurrentSeries').textContent = progress.CurrentSeries || '-';
             view.querySelector('#progressCurrentItem').textContent = progress.CurrentItem || '-';
             view.querySelector('#progressEta').textContent = progress.EstimatedTimeRemaining || 'Calculating...';
             
-            // Update log
             if (progress.ProgressLog && progress.ProgressLog.length > 0) {
                 var logDiv = view.querySelector('#progressLog');
                 var logHtml = '';
                 
-                // Show last 20 entries
                 var recentLogs = progress.ProgressLog.slice(-20);
                 recentLogs.forEach(function (entry) {
                     var color = '#ccc';
@@ -312,7 +293,6 @@ define(['loading'], function (loading) {
                 logDiv.scrollTop = logDiv.scrollHeight;
             }
             
-            // Update validation errors
             if (progress.ValidationErrors && progress.ValidationErrors.length > 0) {
                 var validationContainer = view.querySelector('#validationErrorsContainer');
                 var validationErrorsDiv = view.querySelector('#validationErrors');
@@ -329,7 +309,6 @@ define(['loading'], function (loading) {
                 view.querySelector('#validationErrorsContainer').style.display = 'none';
             }
             
-            // Change bar color based on status
             if (!progress.IsRunning) {
                 if (progress.FailedItems > 0) {
                     progressBar.style.background = 'linear-gradient(90deg, #f44336, #d32f2f)';
@@ -347,12 +326,10 @@ define(['loading'], function (loading) {
         },
 
         backup: function(view, self, apiModule) {
-            // Show progress container
             var progressContainer = view.querySelector('#introSkipProgressContainer');
             progressContainer.style.display = 'block';
             view.querySelector('#progressOperation').textContent = 'Backing Up';
             
-            // Start monitoring progress
             this.startProgressMonitoring(view, apiModule, self);
             
             loading.show();
@@ -397,7 +374,6 @@ define(['loading'], function (loading) {
         },
 
         restore: function(view, self, apiModule) {
-            // First, let user select a file
             require(['directorybrowser'], function (directoryBrowser) {
                 var picker = new directoryBrowser();
                 picker.show({
@@ -411,15 +387,12 @@ define(['loading'], function (loading) {
                                 return;
                             }
 
-                            // Confirm restore
                             require(['confirm'], function (confirm) {
                                 confirm('This will restore intro skip markers from "' + filePath + '". Existing markers will be overwritten. Continue?', 'Restore Intro Skip').then(function () {
-                                    // Show progress container
                                     var progressContainer = view.querySelector('#introSkipProgressContainer');
                                     progressContainer.style.display = 'block';
                                     view.querySelector('#progressOperation').textContent = 'Restoring';
                                     
-                                    // Start monitoring progress
                                     this.startProgressMonitoring(view, apiModule, self);
                                     
                                     loading.show();
@@ -545,7 +518,6 @@ define(['loading'], function (loading) {
                                 return;
                             }
                             
-                            // Ask about overwriting existing markers
                             require(['confirm'], function (confirm) {
                                 confirm('Import intro skip markers from migration file?\n\n' + 
                                        'This will import ALL episodes from the file.\n\n' +

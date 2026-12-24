@@ -440,7 +440,7 @@ namespace MetaExtractor.Services
                         Message = $"Failed to write backup file '{backupFilePath}'. Error: {ex.Message}"
                     };
                 }
-                } // End if (!savePerEpisode)
+                }
 
                 result.TotalItems = totalItems;
                 result.ItemsBackedUp = itemsWithMarkers;
@@ -1215,7 +1215,7 @@ namespace MetaExtractor.Services
         public string? TvdbId { get; set; }
         public string? TmdbId { get; set; }
         public string? ImdbId { get; set; }
-        public string? TvdbEpisodeId { get; set; } // theTVDB Episode ID for portable matching
+        public string? TvdbEpisodeId { get; set; }
         public int SeasonNumber { get; set; }
         public int EpisodeNumber { get; set; }
         public string EpisodeName { get; set; } = string.Empty;

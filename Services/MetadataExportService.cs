@@ -236,7 +236,7 @@ namespace MetaExtractor.Services
                 {
                     try
                     {
-                        if (ExportItemMetadata(item, config, cancellationToken))
+                        if (ExportItemMetadata(item, config, errors, cancellationToken))
                         {
                             Interlocked.Increment(ref exportedCount);
                         }
@@ -270,18 +270,33 @@ namespace MetaExtractor.Services
 
                 result.ItemsProcessed = processedItems;
                 result.TotalItems = totalItems;
-                result.Errors = errors.ToList();
-                if (exportedCount == 0)
+                const int maxReportedErrors = 100;
+                result.Errors = errors.Take(maxReportedErrors).ToList();
+                if (errors.Count > maxReportedErrors)
+                {
+                    result.Errors.Add($"...and {errors.Count - maxReportedErrors} more error(s). See the Emby server log for details.");
+                }
+
+                if (exportedCount == 0 && !errors.IsEmpty)
+                {
+                    result.Success = false;
+                    result.Message = $"Processed {processedItems} item(s), but nothing was exported and {errors.Count} error(s) occurred. For example: {result.Errors[0]}";
+                }
+                else if (exportedCount == 0)
                 {
                     result.Message = $"Processed {processedItems} item(s), but no files were exported. All files may already exist (check overwrite settings) or items may not have metadata/artwork to export.";
                 }
                 else if (exportedCount < processedItems)
                 {
-                    result.Message = $"Successfully exported metadata for {exportedCount} out of {processedItems} item(s). {processedItems - exportedCount} item(s) were skipped (files already exist or no data to export).";
+                    result.Message = $"Successfully exported metadata for {exportedCount} out of {processedItems} item(s). {processedItems - exportedCount} item(s) were not exported (files already exist, no data to export, or errors occurred).";
                 }
                 else
                 {
                     result.Message = $"Successfully exported metadata for {exportedCount} item(s).";
+                }
+                if (!errors.IsEmpty && exportedCount > 0)
+                {
+                    result.Message += $" {errors.Count} error(s) occurred.";
                 }
                 _logger.Info(result.Message);
             }
@@ -306,7 +321,7 @@ namespace MetaExtractor.Services
             return result;
         }
 
-        private string? GetExportDirectory(BaseItem item, PluginConfiguration config)
+        private string? GetExportDirectory(BaseItem item, PluginConfiguration config, List<string> failures)
         {
             string? originalDirectory;
             
@@ -343,7 +358,7 @@ namespace MetaExtractor.Services
                     }
                     catch (Exception ex)
                     {
-                        _logger.Error($"Failed to create directory for collection {item.Name}: {ex.Message}");
+                        ReportFailure(item, "Collection folder", originalDirectory, ex, failures);
                         return null;
                     }
                 }
@@ -436,7 +451,7 @@ namespace MetaExtractor.Services
             return null;
         }
 
-        private bool ExportItemMetadata(BaseItem item, PluginConfiguration config, CancellationToken cancellationToken)
+        private bool ExportItemMetadata(BaseItem item, PluginConfiguration config, ConcurrentBag<string> errors, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             
@@ -446,10 +461,17 @@ namespace MetaExtractor.Services
                 return false;
             }
             
-            string? directory = GetExportDirectory(item, config);
+            var failures = new List<string>();
+            string? directory = GetExportDirectory(item, config, failures);
             
             if (string.IsNullOrEmpty(directory))
             {
+                if (failures.Count > 0)
+                {
+                    failures.ForEach(errors.Add);
+                    return false;
+                }
+
                 _logger.Debug($"Could not determine export directory for {item.Name}");
                 var skipEntry = $"Skipped (no export directory): {item.Name}";
                 Plugin.CurrentProgress.AddLogEntry(skipEntry);
@@ -460,20 +482,22 @@ namespace MetaExtractor.Services
 
             if (config.ExportArtwork)
             {
-                exported |= ExportArtwork(item, directory, config, cancellationToken);
+                exported |= ExportArtwork(item, directory, config, failures, cancellationToken);
             }
 
             if (config.ExportNfo)
             {
-                exported |= ExportNfo(item, directory, config, cancellationToken);
+                exported |= ExportNfo(item, directory, config, failures, cancellationToken);
             }
 
             if (config.ExportSubtitles)
             {
-                exported |= ExportSubtitles(item, directory, config, cancellationToken);
+                exported |= ExportSubtitles(item, directory, config, failures, cancellationToken);
             }
 
-            if (!exported)
+            failures.ForEach(errors.Add);
+
+            if (!exported && failures.Count == 0)
             {
                 var skipEntry = $"Skipped (no metadata/artwork to export or all files exist): {item.Name}";
                 Plugin.CurrentProgress.AddLogEntry(skipEntry);
@@ -482,7 +506,21 @@ namespace MetaExtractor.Services
             return exported;
         }
 
-        private bool ExportArtwork(BaseItem item, string directory, PluginConfiguration config, CancellationToken cancellationToken)
+        private void ReportFailure(BaseItem item, string what, string target, Exception ex, List<string> failures)
+        {
+            _logger.ErrorException($"Failed to export {what} for {item.Name} to {target}", ex);
+
+            var entry = $"FAILED {what}: {item.Name} → {target} ({ex.Message})";
+            if (ex is UnauthorizedAccessException)
+            {
+                entry += " - check that the account running Emby Server has write permission to this folder";
+            }
+
+            failures.Add(entry);
+            Plugin.CurrentProgress.AddLogEntry(entry);
+        }
+
+        private bool ExportArtwork(BaseItem item, string directory, PluginConfiguration config, List<string> failures, CancellationToken cancellationToken)
         {
             var exported = false;
 
@@ -534,7 +572,7 @@ namespace MetaExtractor.Services
                 
                 if (config.ExportAllArtworkTypes)
                 {
-                    exported |= ExportAllImageTypes(item, directory, baseFilename, config, cancellationToken);
+                    exported |= ExportAllImageTypes(item, directory, baseFilename, config, failures, cancellationToken);
                     return exported;
                 }
                 
@@ -544,16 +582,16 @@ namespace MetaExtractor.Services
                     {
                         if (item.HasImage(ImageType.Primary))
                         {
-                            exported |= ExportImage(item, ImageType.Primary, directory, posterName, config, cancellationToken);
+                            exported |= ExportImage(item, ImageType.Primary, directory, posterName, config, failures, cancellationToken);
                         }
                         else if (item.HasImage(ImageType.Thumb))
                         {
-                            exported |= ExportImage(item, ImageType.Thumb, directory, posterName, config, cancellationToken);
+                            exported |= ExportImage(item, ImageType.Thumb, directory, posterName, config, failures, cancellationToken);
                         }
                     }
                     else if (item.HasImage(ImageType.Primary))
                     {
-                        exported |= ExportImage(item, ImageType.Primary, directory, posterName, config, cancellationToken);
+                        exported |= ExportImage(item, ImageType.Primary, directory, posterName, config, failures, cancellationToken);
                     }
                 }
 
@@ -563,37 +601,41 @@ namespace MetaExtractor.Services
                     for (int i = 0; i < backdropCount; i++)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        exported |= ExportImage(item, ImageType.Backdrop, directory, i == 0 ? fanartName : $"{fanartName}{i}", config, cancellationToken, i);
+                        exported |= ExportImage(item, ImageType.Backdrop, directory, i == 0 ? fanartName : $"{fanartName}{i}", config, failures, cancellationToken, i);
                     }
                 }
 
                 if (config.ExportLogo && item.HasImage(ImageType.Logo))
                 {
-                    exported |= ExportImage(item, ImageType.Logo, directory, logoName, config, cancellationToken);
+                    exported |= ExportImage(item, ImageType.Logo, directory, logoName, config, failures, cancellationToken);
                 }
 
                 if (config.ExportBanner && item.HasImage(ImageType.Banner))
                 {
-                    exported |= ExportImage(item, ImageType.Banner, directory, bannerName, config, cancellationToken);
+                    exported |= ExportImage(item, ImageType.Banner, directory, bannerName, config, failures, cancellationToken);
                 }
 
                 if (config.ExportThumb && item.HasImage(ImageType.Thumb))
                 {
                     if (!(item is Episode && !item.HasImage(ImageType.Primary)))
                     {
-                        exported |= ExportImage(item, ImageType.Thumb, directory, thumbName, config, cancellationToken);
+                        exported |= ExportImage(item, ImageType.Thumb, directory, thumbName, config, failures, cancellationToken);
                     }
                 }
 
                 if (config.ExportArt && item.HasImage(ImageType.Art))
                 {
-                    exported |= ExportImage(item, ImageType.Art, directory, artName, config, cancellationToken);
+                    exported |= ExportImage(item, ImageType.Art, directory, artName, config, failures, cancellationToken);
                 }
 
                 if (config.ExportDisc && item.HasImage(ImageType.Disc))
                 {
-                    exported |= ExportImage(item, ImageType.Disc, directory, discName, config, cancellationToken);
+                    exported |= ExportImage(item, ImageType.Disc, directory, discName, config, failures, cancellationToken);
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -603,7 +645,7 @@ namespace MetaExtractor.Services
             return exported;
         }
 
-        private bool ExportAllImageTypes(BaseItem item, string directory, string baseFilename, PluginConfiguration config, CancellationToken cancellationToken)
+        private bool ExportAllImageTypes(BaseItem item, string directory, string baseFilename, PluginConfiguration config, List<string> failures, CancellationToken cancellationToken)
         {
             var exported = false;
             
@@ -637,12 +679,12 @@ namespace MetaExtractor.Services
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             var indexedName = i == 0 ? baseName : $"{baseName}{i}";
-                            exported |= ExportImage(item, imageType, directory, indexedName, config, cancellationToken, i);
+                            exported |= ExportImage(item, imageType, directory, indexedName, config, failures, cancellationToken, i);
                         }
                     }
                     else
                     {
-                        exported |= ExportImage(item, imageType, directory, baseName, config, cancellationToken);
+                        exported |= ExportImage(item, imageType, directory, baseName, config, failures, cancellationToken);
                     }
                 }
                 
@@ -652,6 +694,10 @@ namespace MetaExtractor.Services
                     _logger.Debug($"Exported all artwork types for {item.Name}: {string.Join(", ", imageTypes)}");
                 }
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 _logger.ErrorException($"Error exporting all artwork types for {item.Name}", ex);
@@ -660,8 +706,10 @@ namespace MetaExtractor.Services
             return exported;
         }
 
-        private bool ExportImage(BaseItem item, ImageType imageType, string directory, string baseName, PluginConfiguration config, CancellationToken cancellationToken, int imageIndex = 0)
+        private bool ExportImage(BaseItem item, ImageType imageType, string directory, string baseName, PluginConfiguration config, List<string> failures, CancellationToken cancellationToken, int imageIndex = 0)
         {
+            var targetFile = directory;
+
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -741,7 +789,7 @@ namespace MetaExtractor.Services
                 }
 
                 var extension = Path.GetExtension(sourceFile);
-                var targetFile = Path.Combine(directory, $"{baseName}{extension}");
+                targetFile = Path.Combine(directory, $"{baseName}{extension}");
 
                 if (File.Exists(targetFile) && !config.OverwriteArtwork)
                 {
@@ -821,21 +869,25 @@ namespace MetaExtractor.Services
                     }
                     catch (IOException ex) when (attempt == retries - 1)
                     {
-                        _logger.Warn($"Unable to export {imageType} for {item.Name} after {retries} attempts - file may be locked: {ex.Message}");
+                        ReportFailure(item, imageType.ToString(), targetFile, ex, failures);
                         return false;
                     }
                 }
                 
                 return false;
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
-                _logger.ErrorException($"Error exporting {imageType} image for {item.Name}", ex);
+                ReportFailure(item, imageType.ToString(), targetFile, ex, failures);
                 return false;
             }
         }
 
-        private bool ExportSubtitles(BaseItem item, string directory, PluginConfiguration config, CancellationToken cancellationToken)
+        private bool ExportSubtitles(BaseItem item, string directory, PluginConfiguration config, List<string> failures, CancellationToken cancellationToken)
         {
             if (!(item is Movie || item is Episode))
                 return false;
@@ -845,11 +897,10 @@ namespace MetaExtractor.Services
             var subtitleExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 { ".srt", ".ass", ".ssa", ".sub", ".sbv", ".ttml", ".dfxp", ".vtt" };
 
-            var candidates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // fileName -> sourcePath
+            var candidates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
             try
             {
-                // --- Source 1: streams registered in the Emby database ---
                 var streams = _itemRepository.GetMediaStreams(new MediaStreamQuery
                 {
                     ItemId = item.InternalId,
@@ -880,10 +931,8 @@ namespace MetaExtractor.Services
                         candidates[fileName] = sourcePath;
                 }
 
-                // --- Source 2: item metadata folder (Emby stores server-managed subs here) ---
                 var metadataFolderCandidates = new List<string>();
 
-                // Try the item's own InternalMetadataPath if it exposes one
                 try
                 {
                     var metaProp = item.GetType().GetProperty("InternalMetadataPath") ??
@@ -897,7 +946,6 @@ namespace MetaExtractor.Services
                 }
                 catch { }
 
-                // Also try the conventional Emby metadata library folder layout
                 var idStr = item.Id.ToString("N");
                 var libMetaPath = Path.Combine(_appPaths.DataPath, "metadata", "library", idStr.Substring(0, 2), idStr);
                 if (Directory.Exists(libMetaPath))
@@ -979,7 +1027,7 @@ namespace MetaExtractor.Services
                     }
                     catch (Exception ex)
                     {
-                        _logger.Warn($"Failed to copy subtitle {fileName} for {item.Name}: {ex.Message}");
+                        ReportFailure(item, $"Subtitle {fileName}", targetFile, ex, failures);
                     }
                 }
             }
@@ -995,13 +1043,13 @@ namespace MetaExtractor.Services
             return exported;
         }
 
-        private bool ExportNfo(BaseItem item, string directory, PluginConfiguration config, CancellationToken cancellationToken)
+        private bool ExportNfo(BaseItem item, string directory, PluginConfiguration config, List<string> failures, CancellationToken cancellationToken)
         {
+            var nfoPath = directory;
+
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                
-                string nfoPath;
                 
                 if (item is Series)
                 {
@@ -1084,9 +1132,13 @@ namespace MetaExtractor.Services
                 _logger.Debug($"Exported NFO for {item.Name} to {nfoPath}");
                 return true;
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
-                _logger.ErrorException($"Error exporting NFO for {item.Name}", ex);
+                ReportFailure(item, "NFO", nfoPath, ex, failures);
                 return false;
             }
         }
@@ -1930,10 +1982,10 @@ namespace MetaExtractor.Services
                         }
                     }
                     
-                    writer.WriteEndElement(); // chapter
+                    writer.WriteEndElement();
                 }
 
-                writer.WriteEndElement(); // chapters
+                writer.WriteEndElement();
             }
             catch (Exception ex)
             {
